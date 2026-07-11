@@ -70,10 +70,12 @@ ref, so it's loop-agnostic:
 | Loop | Status | Notes |
 |---|---|---|
 | [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) | ✅ verified | tiny, no Docker |
-| [OpenHands](https://github.com/OpenHands/OpenHands) | ✅ verified | local mode (no Docker) **or** Docker isolation; real cost metering |
+| [OpenHands](https://github.com/OpenHands/OpenHands) | ✅ verified | local mode; real cost metering |
 
-Both verified end-to-end with a real LLM (Alibaba **Qwen** via DashScope). Use Docker for hard
-isolation, or run locally on trusted repos — your call.
+Both verified end-to-end with a real LLM (Alibaba **Qwen** via DashScope), running in **local
+mode** — best for **repos you trust**. Both upstream loops *can* run inside Docker; wiring that
+isolation into the inspector (so you can safely run **untrusted** repos) is on the roadmap, not done
+yet. See below.
 
 ---
 
