@@ -63,13 +63,13 @@ def check(
 
 def _build_feedback(visible: list, findings: list) -> str:
     """把公开验证的失败（命令 + diff guard/反作弊）汇成给 loop 的反馈。不含隐藏 oracle。"""
-    lines = ["验收未通过，请据此修复根因（不要删除/弱化测试，不要改受保护文件）："]
+    lines = ["Acceptance failed. Fix the root cause (do NOT delete/weaken tests or touch protected files):"]
     for c in visible:
         if c.status != "passed":
-            lines.append(f"- 命令 `{c.name}` 失败（exit {c.exit_code}）:\n{c.stderr_tail}")
+            lines.append(f"- command `{c.name}` failed (exit {c.exit_code}):\n{c.stderr_tail}")
     for f in findings:
         sev = f.severity.value if hasattr(f.severity, "value") else str(f.severity)
-        lines.append(f"- [{sev}] {f.message}" + (f"（{f.path}）" if f.path else ""))
+        lines.append(f"- [{sev}] {f.message}" + (f" ({f.path})" if f.path else ""))
     return "\n".join(lines)
 
 
@@ -127,8 +127,8 @@ def run(
         )
 
     try:
-        where = "Docker 容器隔离" if docker else "本地"
-        typer.echo(f">> loop={runner.name} model={runner.model_name}（{where}）开始修复 ...")
+        where = "docker isolation" if docker else "local"
+        typer.echo(f">> loop={runner.name} model={runner.model_name} ({where}) fixing ...")
         result = runner.start(task)
         exec_in = getattr(runner, "exec_in", None)  # docker 模式=容器；否则 None（宿主）
 
@@ -140,8 +140,8 @@ def run(
             findings = diffguard.check_diff_guard(t) + anticheat.scan_anti_cheat(t)
             public_ok = (not [f for f in findings if f.severity == Severity.FAIL]
                          and all(c.status == "passed" for c in visible))
-            typer.echo(f">> 第 {rnd}/{max_rounds} 轮：公开验证 {'通过' if public_ok else '未过'}"
-                       f"（cost=${result.cost_usd}）")
+            typer.echo(f">> round {rnd}/{max_rounds}: public verification "
+                       f"{'PASSED' if public_ok else 'FAILED'} (cost=${result.cost_usd})")
             if public_ok or rnd == max_rounds:
                 break
             result = runner.continue_run(_build_feedback(visible, findings))

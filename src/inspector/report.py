@@ -24,29 +24,38 @@ def to_json(report: InspectorReport) -> str:
 def to_markdown(report: InspectorReport) -> str:
     icon = {"pass": "✅", "fail": "❌", "risk": "⚠️", "stopped": "⏹️"}.get(report.verdict.value, "")
     lines = [
-        f"# Inspector 报告：{report.task_id}",
+        f"# Inspector report: {report.task_id}",
         "",
-        f"**判定：{icon} {report.verdict.value.upper()}** —— {report.summary}",
+        f"**VERDICT: {icon} {report.verdict.value.upper()}** — {report.summary}",
         "",
-        "## 命令复验",
+        "## Command re-runs",
     ]
     if report.command_results:
-        lines.append("| 命令 | 结果 | exit | 耗时(ms) | 类型 |")
+        lines.append("| command | result | exit | ms | kind |")
         lines.append("| --- | --- | ---: | ---: | --- |")
         for c in report.command_results:
             lines.append(
                 f"| `{c.name}` | {c.status} | {c.exit_code} | {c.duration_ms} | "
-                f"{'oracle(隐藏)' if c.is_oracle else '公开'} |"
+                f"{'hidden oracle' if c.is_oracle else 'public'} |"
             )
     else:
-        lines.append("（无）")
-    lines += ["", "## 检查发现"]
+        lines.append("(none)")
+    failed = [c for c in report.command_results if c.status != "passed" and c.stderr_tail]
+    if failed:
+        lines += ["", "### Failure evidence"]
+        for c in failed:
+            kind = "hidden oracle" if c.is_oracle else "public"
+            lines.append(f"**{c.name}** ({kind}):")
+            lines.append("```")
+            lines.append(c.stderr_tail)
+            lines.append("```")
+    lines += ["", "## Findings"]
     if report.findings:
-        lines.append("| 来源 | 严重度 | 说明 | 路径 |")
+        lines.append("| source | severity | message | path |")
         lines.append("| --- | --- | --- | --- |")
         for f in report.findings:
             sev = f.severity.value if hasattr(f.severity, "value") else str(f.severity)
             lines.append(f"| {f.source} | {sev} | {f.message} | {f.path or ''} |")
     else:
-        lines.append("（无越界 / 无作弊信号）")
+        lines.append("(no boundary violations / no cheating signals)")
     return "\n".join(lines)

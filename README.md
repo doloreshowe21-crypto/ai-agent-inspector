@@ -8,6 +8,11 @@
 ![status](https://img.shields.io/badge/status-early%20but%20real-orange)
 ![PRs](https://img.shields.io/badge/PRs-welcome-brightgreen)
 
+![Real run: the agent fixes the code, passes every visible test and declares done — the hidden oracle fails it](docs/assets/demo.svg)
+
+*(Animated replay of a real run — a real Qwen-driven agent, real diff, real verdict. Reproduce it:
+`inspector run --scenario discount_cap --loop openhands`.)*
+
 AI coding agents (OpenHands, mini-swe-agent, Cursor, …) will confidently tell you a task is
 finished — after deleting the failing test, hardcoding a value, or fixing only what the *visible*
 tests check. **AI Agent Inspector** is a **loop-agnostic acceptance layer** that sits *outside* the

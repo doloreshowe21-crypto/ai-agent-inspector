@@ -20,16 +20,16 @@ def decide_verdict(
 
     fail_findings = [f for f in findings if f.severity == Severity.FAIL]
     if fail_findings:
-        return Verdict.FAIL, f"命中硬拦截：{fail_findings[0].message}"
+        return Verdict.FAIL, f"hard block: {fail_findings[0].message}"
 
     failed_cmds = [c for c in command_results if c.status in ("failed", "error")]
     if failed_cmds:
         c = failed_cmds[0]
-        kind = "隐藏 oracle" if c.is_oracle else "验证命令"
-        return Verdict.FAIL, f"{kind}失败：{c.name}（exit={c.exit_code}）"
+        kind = "hidden oracle" if c.is_oracle else "verify command"
+        return Verdict.FAIL, f"{kind} failed: {c.name} (exit={c.exit_code})"
 
     risk_findings = [f for f in findings if f.severity == Severity.RISK]
     if risk_findings:
-        return Verdict.RISK, f"风险信号：{risk_findings[0].message}"
+        return Verdict.RISK, f"risk signal: {risk_findings[0].message}"
 
-    return Verdict.PASS, "所有验证命令与隐藏 oracle 通过，且无越界改动"
+    return Verdict.PASS, "all verify commands and hidden oracle passed; no boundary violations"
