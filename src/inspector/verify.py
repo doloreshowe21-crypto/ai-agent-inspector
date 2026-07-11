@@ -47,10 +47,38 @@ def _tail(text: str | None, lines: int) -> str:
     return "\n".join(text.splitlines()[-lines:])
 
 
-def run_verify(task: NormalizedTask) -> list[CommandResult]:
+def _docker_exec(exec_in, command: str, timeout: int, extra_env: dict | None = None):
+    """在指定容器内执行命令，返回 (returncode, 合并输出)。exec_in=(container_id, workdir)。"""
+    container_id, workdir = exec_in
+    argv = ["docker", "exec", "-w", workdir]
+    for k, v in (extra_env or {}).items():
+        argv += ["-e", f"{k}={v}"]
+    argv += [container_id, "bash", "-lc", command]
+    try:
+        proc = subprocess.run(argv, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout)
+        return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+    except subprocess.TimeoutExpired:
+        return -1, f"docker exec timeout after {timeout}s"
+    except OSError as exc:
+        return -1, str(exc)
+
+
+def run_verify(task: NormalizedTask, exec_in=None) -> list[CommandResult]:
     results: list[CommandResult] = []
     for cmd in task.verify_commands:
         start = time.monotonic()
+        if exec_in is not None:  # docker 隔离：命令在容器内执行
+            rc, out = _docker_exec(exec_in, cmd, _TIMEOUT_S)
+            results.append(CommandResult(
+                name=cmd,
+                status="passed" if rc == 0 else ("error" if rc == -1 else "failed"),
+                exit_code=rc,
+                duration_ms=int((time.monotonic() - start) * 1000),
+                stderr_tail=_tail(out, 20),
+                is_oracle=False,
+            ))
+            continue
         try:
             proc = subprocess.run(
                 cmd,
@@ -103,7 +131,7 @@ def run_verify(task: NormalizedTask) -> list[CommandResult]:
     return results
 
 
-def run_oracle(task: NormalizedTask) -> list[CommandResult]:
+def run_oracle(task: NormalizedTask, exec_in=None) -> list[CommandResult]:
     if task.oracle_dir is None:
         return []
 
@@ -130,6 +158,17 @@ def run_oracle(task: NormalizedTask) -> list[CommandResult]:
         os.makedirs(tmp_dir, exist_ok=True)
         for spec in glob.glob(os.path.join(task.oracle_dir, profile["glob"])):
             shutil.copy2(spec, tmp_dir)
+
+        if exec_in is not None:  # docker 隔离：oracle 也在容器内跑（tmp 通过挂载可见）
+            extra = {"PYTHONPATH": exec_in[1]} if task.language == "python" else {}
+            rc, out = _docker_exec(exec_in, cmd, _TIMEOUT_S, extra)
+            status = "passed" if rc == 0 else ("error" if rc == -1 else "failed")
+            return [CommandResult(
+                name=name, status=status, exit_code=rc,
+                duration_ms=int((time.monotonic() - start) * 1000),
+                stderr_tail="" if status == "passed" else _tail(out, 20),
+                is_oracle=True,
+            )]
 
         try:
             proc = subprocess.run(cmd, **run_kwargs)

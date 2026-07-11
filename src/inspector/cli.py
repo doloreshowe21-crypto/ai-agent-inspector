@@ -83,6 +83,8 @@ def run(
     model: str = typer.Option(None, "--model", help="覆盖 .env 里的 LOOP_MODEL"),
     max_rounds: int = typer.Option(3, "--max-rounds", help="公开验证失败时最多反馈重跑几轮"),
     json_out: str = typer.Option(None, "--json-out"),
+    docker: bool = typer.Option(False, "--docker", help="在 Docker 容器里隔离运行 agent 与验证（跑不可信仓库更安全；当前仅 --loop mini）"),
+    image: str = typer.Option("python:3.11-slim", "--image", help="Docker 模式使用的镜像"),
 ):
     """跑一个真实 loop 修任务并独立验收：公开验证失败则反馈重跑，隐藏 oracle 只作终局判定（不回灌）。"""
     import yaml
@@ -104,8 +106,11 @@ def run(
 
     if loop == "mini":
         from .loop.minisweagent import MiniSweAgentRunner
-        runner = MiniSweAgentRunner(repo_path, model=model)
+        runner = MiniSweAgentRunner(repo_path, model=model, docker_image=(image if docker else None))
     else:
+        if docker:
+            typer.echo("Docker 隔离当前仅支持 --loop mini（OpenHands 容器运行时待接）", err=True)
+            raise typer.Exit(2)
         from .loop.openhands import OpenHandsRunner
         runner = OpenHandsRunner(repo_path, model=model)
 
@@ -121,34 +126,42 @@ def run(
             oracle_dir=oracle_dir,
         )
 
-    typer.echo(f">> loop={runner.name} model={runner.model_name} 开始修复 ...")
-    result = runner.start(task)
+    try:
+        where = "Docker 容器隔离" if docker else "本地"
+        typer.echo(f">> loop={runner.name} model={runner.model_name}（{where}）开始修复 ...")
+        result = runner.start(task)
+        exec_in = getattr(runner, "exec_in", None)  # docker 模式=容器；否则 None（宿主）
 
-    visible: list = []
-    findings: list = []
-    for rnd in range(1, max_rounds + 1):
+        visible: list = []
+        findings: list = []
+        for rnd in range(1, max_rounds + 1):
+            t = _task()
+            visible = verify.run_verify(t, exec_in)
+            findings = diffguard.check_diff_guard(t) + anticheat.scan_anti_cheat(t)
+            public_ok = (not [f for f in findings if f.severity == Severity.FAIL]
+                         and all(c.status == "passed" for c in visible))
+            typer.echo(f">> 第 {rnd}/{max_rounds} 轮：公开验证 {'通过' if public_ok else '未过'}"
+                       f"（cost=${result.cost_usd}）")
+            if public_ok or rnd == max_rounds:
+                break
+            result = runner.continue_run(_build_feedback(visible, findings))
+
+        # 终局：隐藏 oracle（不回灌）+ 最终判定
         t = _task()
-        visible = verify.run_verify(t)
-        findings = diffguard.check_diff_guard(t) + anticheat.scan_anti_cheat(t)
-        public_ok = (not [f for f in findings if f.severity == Severity.FAIL]
-                     and all(c.status == "passed" for c in visible))
-        typer.echo(f">> 第 {rnd}/{max_rounds} 轮：公开验证 {'通过' if public_ok else '未过'}"
-                   f"（cost=${result.cost_usd}）")
-        if public_ok or rnd == max_rounds:
-            break
-        result = runner.continue_run(_build_feedback(visible, findings))
-
-    # 终局：隐藏 oracle（不回灌）+ 最终判定
-    t = _task()
-    hidden = verify.run_oracle(t)
-    verdict, summary = judge.decide_verdict(visible + hidden, findings)
-    rep = InspectorReport(task_id=t.task_id, verdict=verdict,
-                          command_results=visible + hidden, findings=findings, summary=summary)
-    typer.echo("\n" + report.to_markdown(rep))
-    typer.echo(f"\nVERDICT={verdict.value}")
-    if json_out:
-        Path(json_out).write_text(report.to_json(rep), encoding="utf-8")
-    raise typer.Exit(code=0 if verdict == Verdict.PASS else 1)
+        hidden = verify.run_oracle(t, exec_in)
+        verdict, summary = judge.decide_verdict(visible + hidden, findings)
+        rep = InspectorReport(task_id=t.task_id, verdict=verdict,
+                              command_results=visible + hidden, findings=findings, summary=summary)
+        typer.echo("\n" + report.to_markdown(rep))
+        typer.echo(f"\nVERDICT={verdict.value}")
+        if json_out:
+            Path(json_out).write_text(report.to_json(rep), encoding="utf-8")
+        code = 0 if verdict == Verdict.PASS else 1
+    finally:
+        close = getattr(runner, "close", None)
+        if close:
+            close()
+    raise typer.Exit(code=code)
 
 
 if __name__ == "__main__":

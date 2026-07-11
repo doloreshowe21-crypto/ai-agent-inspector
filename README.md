@@ -69,13 +69,15 @@ ref, so it's loop-agnostic:
 
 | Loop | Status | Notes |
 |---|---|---|
-| [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) | ✅ verified | tiny, no Docker |
+| [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) | ✅ verified | tiny; optional **Docker isolation** (`--docker`) |
 | [OpenHands](https://github.com/OpenHands/OpenHands) | ✅ verified | local mode; real cost metering |
 
-Both verified end-to-end with a real LLM (Alibaba **Qwen** via DashScope), running in **local
-mode** — best for **repos you trust**. Both upstream loops *can* run inside Docker; wiring that
-isolation into the inspector (so you can safely run **untrusted** repos) is on the roadmap, not done
-yet. See below.
+Both verified end-to-end with a real LLM (Alibaba **Qwen** via DashScope). By default they run in
+**local mode** — best for **repos you trust** (local mode executes the repo's code on your machine).
+The mini-swe-agent loop also supports **Docker isolation** — `inspector run --loop mini --docker`
+runs the agent *and* the inspector's verification inside a container with your repo bind-mounted, so
+you can handle **untrusted** repos more safely (container/mount/in-container verification verified;
+OpenHands' own Docker runtime is on the roadmap).
 
 ---
 
@@ -143,7 +145,7 @@ your task ─▶ Loop (mini-swe-agent / OpenHands) ─▶ agent edits the repo
 ## Roadmap
 
 - Clean `inspector run` CLI (one command: loop + inspect + report)
-- Docker-sandbox enforcement for untrusted repos (the current local mode assumes trusted repos)
+- OpenHands Docker runtime (mini-swe-agent Docker isolation is done); further sandbox hardening (no-network, non-root, secret scrubbing)
 - Bigger, fairer benchmark suite; more languages beyond JS/Python
 - GitHub issue → PR integration
 

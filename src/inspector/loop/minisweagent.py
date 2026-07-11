@@ -91,10 +91,14 @@ class MiniSweAgentRunner:
     name = "mini-swe-agent"
     resumable = False
 
-    def __init__(self, repo_path: str, model: str | None = None, agent_overrides: dict | None = None):
+    def __init__(self, repo_path: str, model: str | None = None, agent_overrides: dict | None = None,
+                 docker_image: str | None = None):
         loop_config.load_env()
         self.repo_path = str(Path(repo_path).resolve())
         self.model_name = model or loop_config.get_model()
+        self.docker_image = docker_image
+        self.exec_in = None       # docker 模式下 =(container_id, workdir)，供 inspector 在容器内验证
+        self._docker_env = None
         self.base_ref = self._git("rev-parse", "HEAD").strip()
         if not self.base_ref:
             raise RuntimeError(f"{self.repo_path} 不是 git 仓库或没有提交，无法确定 diff 基线")
@@ -131,8 +135,35 @@ class MiniSweAgentRunner:
         env_vars.setdefault("PAGER", "cat")
         # 传入 default.yaml 的 model 段（observation/format_error 模板、drop_params）
         model = LitellmTextbasedModel(model_name=self.model_name, **full.get("model", {}))
-        env = _build_environment(self.repo_path, env_vars)
+        env = self._build_docker_env(env_vars) if self.docker_image else _build_environment(self.repo_path, env_vars)
         return DefaultAgent(model, env, **agent_cfg)
+
+    def _build_docker_env(self, env_vars: dict):
+        """在容器里跑 agent：把仓库挂到 /workspace，装 pytest，暴露容器供 inspector 验证。"""
+        from minisweagent.environments.docker import DockerEnvironment
+
+        workdir = "/workspace"
+        env = DockerEnvironment(
+            image=self.docker_image,
+            cwd=workdir,
+            env=env_vars,
+            run_args=["--rm", "-v", f"{self.repo_path}:{workdir}"],
+        )
+        subprocess.run(  # 供 agent 与 inspector 在容器内跑测试
+            ["docker", "exec", env.container_id, "pip", "install", "-q", "pytest"],
+            capture_output=True, text=True, timeout=180,
+        )
+        self._docker_env = env
+        self.exec_in = (env.container_id, workdir)
+        return env
+
+    def close(self) -> None:
+        """docker 模式：删掉容器。用直接 docker rm（mini 自带 cleanup 是 bash 语法，Windows cmd 会失败）。"""
+        env = self._docker_env
+        cid = getattr(env, "container_id", None) if env else None
+        if cid:
+            subprocess.run(["docker", "rm", "-f", cid], capture_output=True, text=True)
+            env.container_id = None  # 防止 mini 的 __del__ 再用坏命令清理
 
     def start(self, task: str) -> LoopRunResult:
         self._task = task
