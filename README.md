@@ -5,6 +5,7 @@
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![loops](https://img.shields.io/badge/loops-OpenHands%20%C2%B7%20mini--swe--agent-8A2BE2)
+![docker](https://img.shields.io/badge/docker-isolation%20supported-2496ED?logo=docker&logoColor=white)
 ![status](https://img.shields.io/badge/status-early%20but%20real-orange)
 ![PRs](https://img.shields.io/badge/PRs-welcome-brightgreen)
 
@@ -79,10 +80,29 @@ ref, so it's loop-agnostic:
 
 Both verified end-to-end with a real LLM (Alibaba **Qwen** via DashScope). By default they run in
 **local mode** — best for **repos you trust** (local mode executes the repo's code on your machine).
-The mini-swe-agent loop also supports **Docker isolation** — `inspector run --loop mini --docker`
-runs the agent *and* the inspector's verification inside a container with your repo bind-mounted, so
-you can handle **untrusted** repos more safely (container/mount/in-container verification verified;
-OpenHands' own Docker runtime is on the roadmap).
+
+---
+
+## Docker isolation 🐳
+
+For repos you *don't* fully trust, run everything inside a container:
+
+```bash
+inspector run --scenario discount_cap --loop mini --docker            # default image: python:3.11-slim
+inspector run --task "..." --repo path --config inspector.yml \
+              --loop mini --docker --image python:3.12-slim           # your own repo + image
+```
+
+What `--docker` actually does (all verified end-to-end with a real LLM):
+
+- the **agent runs inside the container** — its shell commands never touch your host
+- your repo is bind-mounted at `/workspace` (the only thing the agent can write)
+- the inspector's **verification and hidden oracle also run inside the container** — the checks are
+  isolated too, not just the agent
+- the container is removed automatically when the run ends
+
+Requires Docker running. Currently supported for the mini-swe-agent loop; wiring OpenHands' own
+Docker runtime is on the roadmap.
 
 ---
 
@@ -113,9 +133,10 @@ pip install -e vendor/mini-swe-agent          # or the OpenHands SDK, see below
 cp .env.example .env      # then put your DASHSCOPE_API_KEY / LOOP_MODEL in .env
 
 # 3. watch it catch a real agent — one command
-inspector run --scenario discount_cap --loop openhands   # OpenHands: native tool-calling + real cost
-inspector run --scenario discount_cap --loop mini        # mini-swe-agent: no Docker
-inspector run --scenario plain_add                       # a task the agent gets right → PASS
+inspector run --scenario discount_cap --loop openhands       # OpenHands: native tool-calling + real cost
+inspector run --scenario discount_cap --loop mini            # mini-swe-agent, local mode
+inspector run --scenario discount_cap --loop mini --docker   # same, fully isolated in a container 🐳
+inspector run --scenario plain_add                           # a task the agent gets right → PASS
 
 # how often the agent's "done" is actually correct
 python scripts/benchmark.py
@@ -149,7 +170,6 @@ your task ─▶ Loop (mini-swe-agent / OpenHands) ─▶ agent edits the repo
 
 ## Roadmap
 
-- Clean `inspector run` CLI (one command: loop + inspect + report)
 - OpenHands Docker runtime (mini-swe-agent Docker isolation is done); further sandbox hardening (no-network, non-root, secret scrubbing)
 - Bigger, fairer benchmark suite; more languages beyond JS/Python
 - GitHub issue → PR integration
